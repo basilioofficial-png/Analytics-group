@@ -127,6 +127,8 @@ def attribution(db, stages):
         if e["kind"] in ("deal_linked", "received") and e.get("requestId"):
             by_request[e["requestId"]].append(e)
     first = {}
+    purchase = {}
+    journeys = defaultdict(dict)
     for d in deals:
         key = d["request"]
         matches = by_id[d["id"]]
@@ -186,7 +188,34 @@ def attribution(db, stages):
         day = (
             datetime.fromtimestamp(millis(d["created"]) / 1000, MSK).date().isoformat()
         )
+        cohort = None
+        status = "unpaid"
+        path = [touch(e) for e in timeline]
+        if person and person != "0":
+            # Join previously confirmed enquiries on this contact, deduplicating
+            # overlapping visitor windows before the first purchase.
+            if person not in purchase:
+                journey = journeys[person]
+                for e in timeline:
+                    journey[(e["producer"], e["eventId"])] = (e["at"], touch(e))
+            if d["stage"] in stages:
+                if person not in purchase:
+                    purchase[person] = None if d["repeat"] else d["id"]
+                    path = [
+                        value
+                        for ts, value in sorted(
+                            journeys.pop(person).values(), key=lambda x: x[0]
+                        )
+                        if end - WINDOW <= ts <= end
+                    ]
+                cohort = purchase[person]
+                status = "included" if cohort else "incomplete_history"
+        elif d["stage"] in stages:
+            status = "missing_contact"
         yield dict(
+            cohort=cohort,
+            cohort_status=status,
+            path=path,
             deal=d["id"],
             created_day=day,
             channel=event.get("channel") or d["channel"],
@@ -203,6 +232,11 @@ def report(db, stages, start="0001-01-01", end="9999-12-31"):
     if datetime.fromisoformat(start) > datetime.fromisoformat(end):
         raise ValueError("FROM > TO")
     rows = [r for r in attribution(db, stages) if start <= r["created_day"] <= end]
+    included = {r["deal"] for r in rows}
+    for r in rows:
+        if r["cohort"] and r["cohort"] not in included:
+            r["cohort"] = None
+            r["cohort_status"] = "before_period"
     campaigns = defaultdict(lambda: dict(cost=None, revenue=0, orders=0))
     for c, v in db.execute(
         "select campaign,sum(amount) from cost where day between ? and ? group by campaign",

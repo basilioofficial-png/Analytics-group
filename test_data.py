@@ -209,3 +209,35 @@ class TestStudio(unittest.TestCase):
             self.db.execute("select stage from deals where id='1'").fetchone()[0],
             "ready",
         )
+
+    def test_cohort_history_and_scope(self):
+        a = self.summary()["deals"]
+        self.assertEqual([d["cohort"] for d in a], ["1", "1", None])
+        b = report(self.db, ["won"], "2026-02-01", "2026-02-28")["deals"][0]
+        self.assertEqual(b["cohort_status"], "before_period")
+        self.assertIsNone(b["cohort"])
+        self.db.execute("update deals set repeat=1 where id='1'")
+        self.assertEqual(
+            self.summary()["deals"][1]["cohort_status"], "incomplete_history"
+        )
+        self.db.execute("update deals set contact='0' where id='1'")
+        self.assertEqual(self.summary()["deals"][0]["cohort_status"], "missing_contact")
+
+    def test_multitouch_keeps_one_sale(self):
+        ingest(
+            self.db,
+            [
+                dict(
+                    project="studio",
+                    producer="browser",
+                    visitor="demo",
+                    eventId="tg",
+                    at=self.link["at"] - 200,
+                    kind="visit",
+                    props={"utm_source": "telegram"},
+                )
+            ],
+        )
+        a = self.summary()
+        self.assertEqual([t[0] for t in a["deals"][0]["path"]], ["yandex", "telegram"])
+        self.assertEqual(a["direct"]["101"]["orders"], 2)
