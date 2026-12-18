@@ -44,4 +44,9 @@ if __name__ == "__main__":
         {"filter": {"ENTITY_ID": "DEAL_STAGE" if cid == "0" else "DEAL_STAGE_" + cid}},
     )
     print([(r["STATUS_ID"], r["NAME"]) for r in stages])
+    from data import database
+    with database() as db:
+        db.execute("delete from stage_labels")
+        db.executemany("insert into stage_labels values(?,?)",
+                       [(s["STATUS_ID"],s["NAME"]) for s in stages])
     print("PAID_STAGES=" + ",".join(resolve(stages)))

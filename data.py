@@ -28,8 +28,11 @@ def database(memory=False):
     db = sqlite3.connect(":memory:" if memory else "private/studio.sqlite", timeout=30)
     db.row_factory = sqlite3.Row
     db.executescript("""
+    create table if not exists stage_labels(id text primary key, name text not null);
     create table if not exists events(id text primary key, payload text not null);
     create index if not exists visitor_time on events(json_extract(payload,'$.visitor'),json_extract(payload,'$.at'))
+        where json_extract(payload,'$.kind')='visit';
+    create index if not exists visit_date on events(json_extract(payload,'$.at'))
         where json_extract(payload,'$.kind')='visit';
     create index if not exists server_events on events(json_extract(payload,'$.kind'))
         where json_extract(payload,'$.kind') in ('deal_linked','received','inquiry');
@@ -217,6 +220,7 @@ def attribution(db, stages):
             cohort_status=status,
             path=path,
             deal=d["id"],
+            stage=d["stage"],
             created_day=day,
             channel=event.get("channel") or d["channel"],
             current=current,
@@ -232,6 +236,25 @@ def report(db, stages, start="0001-01-01", end="9999-12-31"):
     if datetime.fromisoformat(start) > datetime.fromisoformat(end):
         raise ValueError("FROM > TO")
     rows = [r for r in attribution(db, stages) if start <= r["created_day"] <= end]
+    seen = defaultdict(list)
+    for ident, stage in db.execute("select id,stage from history order by id,julianday(modified),rowid"):
+        if not seen[ident] or seen[ident][-1]!=stage:
+            seen[ident].append(stage)
+    for row in rows:
+        chain=seen[row["deal"]]
+        if not chain or chain[-1]!=row["stage"]:
+            chain.append(row["stage"])
+        row["observed"] = chain
+    # Visit events are browser visits, not contacts or all-time Metrika totals.
+    counts = defaultdict(int)
+    low = millis(start+"T00:00:00+03:00")
+    high = millis(end+"T00:00:00+03:00")+86400000
+    for (payload,) in db.execute(
+        """select payload from events where json_extract(payload,'$.kind')='visit'
+        and json_extract(payload,'$.at')>=? and json_extract(payload,'$.at')<?""",
+        (low,high)
+    ):
+        counts[touch(json.loads(payload))]+=1
     included = {r["deal"] for r in rows}
     for r in rows:
         if r["cohort"] and r["cohort"] not in included:
@@ -257,6 +280,9 @@ def report(db, stages, start="0001-01-01", end="9999-12-31"):
         )
     return dict(
         period=[start, end],
+        stage_names=dict(db.execute("select id,name from stage_labels")),
+        paid_stages=list(stages),
+        visit_groups=[dict(touch=k,count=v) for k,v in counts.items()],
         unlinked=sum(not r["linked"] for r in rows),
         currency="RUB / kopecks",
         total=len(rows),

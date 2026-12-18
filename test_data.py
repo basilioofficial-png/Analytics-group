@@ -183,7 +183,7 @@ class TestStudio(unittest.TestCase):
                 copy_db(backup, dst)
             with sqlite3.connect(dst) as db:
                 db.row_factory = sqlite3.Row
-                self.assertEqual(report(db, ["won"]), self.summary())
+                self.assertEqual(report(db, ["ready","won"]), self.summary())
                 self.assertIn("direct", health(db)["stale"])
 
     def test_notification(self):
@@ -241,3 +241,13 @@ class TestStudio(unittest.TestCase):
         a = self.summary()
         self.assertEqual([t[0] for t in a["deals"][0]["path"]], ["yandex", "telegram"])
         self.assertEqual(a["direct"]["101"]["orders"], 2)
+
+    def test_funnel(self):
+        for stage in ['qual','ready','won']:
+            self.db.execute("update deals set stage=?, modified=? where id='1'",(stage,stage))
+            self.db.execute("insert or ignore into history select * from deals")
+        a=self.summary()
+        self.assertEqual(a['deals'][0]['observed'], ['qual','ready','won'])
+        self.assertEqual(a['deals'][0]['stage'],'won')
+        self.assertEqual(a['visit_groups'],[dict(touch=('yandex','cpc','101'),count=1)])
+        self.assertEqual(report(self.db,['won'],'2026-02-01','2026-02-28')['visit_groups'],[])
