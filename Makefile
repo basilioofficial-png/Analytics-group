@@ -5,5 +5,6 @@ test:
 	node --check integrations/check.mjs
 	node --check integrations/prepare-prod.cjs
 	node --check tools/export.js
+	node tools/test-deliver.mjs
 demo:
 	python3 data.py demo

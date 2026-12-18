@@ -1,25 +1,26 @@
 diff --git a/src/app/api/orders/_lib/bitrix.ts b/src/app/api/orders/_lib/bitrix.ts
-index b2ada0e..25bb017 100644
+index b2ada0e..64c2584 100644
 --- a/src/app/api/orders/_lib/bitrix.ts
 +++ b/src/app/api/orders/_lib/bitrix.ts
-@@ -1,3 +1,4 @@
-+import { studioFields, ids } from './studio-touch';
+@@ -1,3 +1,5 @@
++import { observe } from './studio-outbox';
++import { studioFields } from './studio-touch';
  import { orderSource } from './ledger';
  import { mockupSheet } from './mockup-sheet';
  import { itemsOf, orderSections, type Order, type OrderFile } from './parse';
-@@ -63,9 +64,11 @@ export async function sendToBitrix(
+@@ -63,9 +65,11 @@ export async function sendToBitrix(
      return json.result;
    };
  
-+  await sendObservation(o);
++  await observe('design',o.number,o.studio);
    const progress = resume ?? { dealId: await createDeal(o, call), comments: [], failed: [] };
    if (!resume) await save(progress);
    const { dealId, failed } = progress;
-+  await sendObservation(o, dealId);
++  await observe('design',o.number,o.studio,dealId);
  
    const comment = async (text: string, files: OrderFile[]) => {
      const encoded = await Promise.all(files.map(async (f) => [f.name, Buffer.from(await f.file.arrayBuffer()).toString('base64')]));
-@@ -287,6 +290,7 @@ async function createDeal(o: Order, call: Call): Promise<number> {
+@@ -287,6 +291,7 @@ async function createDeal(o: Order, call: Call): Promise<number> {
  
    return call<number>('crm.deal.add', {
      fields: {
@@ -27,25 +28,6 @@ index b2ada0e..25bb017 100644
        TITLE: dealTitle(o),
        CATEGORY_ID: CRM.category,
        ...(contactId ? { CONTACT_ID: contactId } : {}),
-@@ -377,3 +381,18 @@ async function itemGroups(o: Order, files: OrderFile[], k: number, suffix: strin
-     ...byKind('other').map((f) => ({ title: f.title, notes: [], files: [f] })),
-   ];
- }
-+
-+async function sendObservation(o: Order, dealId?: number) {
-+  const key = process.env.STUDIO_INGEST_KEY;
-+  if (process.env.STUDIO_CAPTURE !== '1' || !key) return;
-+  try {
-+    const url = process.env.STUDIO_EVENT_URL;
-+    if (!url || !url.startsWith('https://')) throw Error();
-+    const res = await fetch(url, {
-+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(400),
-+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer '+key },
-+      body: JSON.stringify({ ...ids(o.studio), channel: 'design', orderId: o.number, dealId }),
-+    });
-+    if (!res.ok) throw Error();
-+  } catch { console.warn('studio event pending',o.number,dealId?'link':'receipt'); }
-+}
 diff --git a/src/app/api/orders/_lib/parse.ts b/src/app/api/orders/_lib/parse.ts
 index c4d9aa6..65eff7d 100644
 --- a/src/app/api/orders/_lib/parse.ts
@@ -75,12 +57,39 @@ index c4d9aa6..65eff7d 100644
      clientId: /^\d{5,30}$/.test(str(raw.clientId, 40)) ? str(raw.clientId, 40) : '',
      source: /^[\w.:-]{1,40}$/.test(str(raw.source, 40)) ? str(raw.source, 40) : '',
      page: /^https?:\/\//.test(str(raw.page, 300)) ? str(raw.page, 300) : '',
+diff --git a/src/app/api/orders/_lib/studio-outbox.ts b/src/app/api/orders/_lib/studio-outbox.ts
+new file mode 100644
+index 0000000..9e233db
+--- /dev/null
++++ b/src/app/api/orders/_lib/studio-outbox.ts
+@@ -0,0 +1,21 @@
++import { mkdir, open, rename } from 'node:fs/promises';
++import { isAbsolute, join } from 'node:path';
++import { randomUUID } from 'node:crypto';
++import { ids } from './studio-touch';
++
++export async function observe(channel:'catalog'|'lead'|'design',orderId:unknown,context:unknown,dealId?:unknown){
++  if(process.env.STUDIO_CAPTURE!=='1')return;
++  try {
++    const dir=process.env.STUDIO_OUTBOX;
++    if(!dir || !isAbsolute(dir))throw Error('Missing outbox');
++    const name=join(dir,randomUUID());
++    const row={...ids(context),channel,orderId:String(orderId),dealId:dealId?String(dealId):'',at:Date.now()};
++    await mkdir(dir,{recursive:true,mode:0o700});
++    const file=await open(name+'.tmp','wx',0o600);
++    try {
++      await file.writeFile(JSON.stringify(row));
++      await file.sync();
++    } finally {await file.close();}
++    await rename(name+'.tmp',name+'.json');
++  }catch{console.error('STUDIO_OUTBOX_FAILED',channel,String(orderId));}
++}
 diff --git a/src/app/api/orders/_lib/studio-touch.ts b/src/app/api/orders/_lib/studio-touch.ts
 new file mode 100644
-index 0000000..b783ba3
+index 0000000..585d7de
 --- /dev/null
 +++ b/src/app/api/orders/_lib/studio-touch.ts
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,44 @@
 +const uuid = (v:unknown) => typeof v==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)?v:'';
 +export function ids(input:unknown) {
 +  const a=(input&&typeof input==='object'?input:{}) as Record<string,unknown>;
@@ -106,7 +115,8 @@ index 0000000..b783ba3
 +    const dealId=String(a.dealId||'');
 +    if(!['lead','catalog','design'].includes(type)||!/^[-a-zA-Z0-9_]{1,80}$/.test(orderId)|| (dealId&&!/^\d+$/.test(dealId)))return null;
 +    const kind=dealId?'deal_linked':'received';
-+    return {...ctx,kind,channel:type,orderId,dealId,at:now,eventId:[kind,type,orderId,dealId].join(':')};
++    const at=typeof a.at==='number'&&Number.isSafeInteger(a.at)&&a.at>0&&a.at<=now+300000?a.at:now;
++    return {...ctx,kind,channel:type,orderId,dealId,at,eventId:[kind,type,orderId,dealId].join(':')};
 +  }
 +  const eventId=uuid(a.eventId);
 +  if(!eventId||!ctx.visitor||!ctx.session||typeof a.kind!=='string'||!['visit','page_view','contact_click','navigation_click','submit_attempt'].includes(a.kind)
@@ -114,7 +124,13 @@ index 0000000..b783ba3
 +  const props:Record<string,string>={};
 +  for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','campaign_id','ad_id','group_id','network','link_id','partner_id','collection_id','yclid','referrer','route','channel','block','element']){
 +    const v=a[key];
-+    if(typeof v==='string'&&!/[<>@\x00-\x1f]/.test(v))props[key]=v.slice(0,128);
++    if(typeof v==='string'&&!/[<>@\x00-\x1f]/.test(v)){
++      if(['campaign_id','ad_id','group_id','yclid'].includes(key)){
++        if(/^\d{1,32}$/.test(v))props[key]=v;
++      }else if(key==='referrer'){
++        if(/^[a-z0-9.-]{1,128}$/i.test(v))props[key]=v;
++      }else if(/^[a-z0-9_./-]{1,100}$/i.test(v)&&!/(?:\d[._-]?){10}/.test(v))props[key]=v;
++    }
 +  }
 +  return {...ctx,eventId,at:a.at,kind:a.kind,props};
 +}
@@ -207,15 +223,17 @@ index 3a0c9c9..eaf9fa8 100644
  
 diff --git a/src/components/site/studio-touch.ts b/src/components/site/studio-touch.ts
 new file mode 100644
-index 0000000..90b6ea2
+index 0000000..b3946b3
 --- /dev/null
 +++ b/src/components/site/studio-touch.ts
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,98 @@
 +import { analyticsAllowed, getClientId } from './analytics';
 +import { apiBaseUrl } from '@/app/utils/constants';
 +
 +const visitorKey = 'studio_visitor_v1';
 +const queueKey = 'studio_pending_v1';
++let cachedId = "";
++export function readyClientId(){return allowed()?cachedId:undefined;}
 +let last = '', sending = false, started = false;
 +let session = '', visitor = '', previous = 0;
 +type EventRow = Record<string,string|number>;
@@ -237,7 +255,7 @@ index 0000000..90b6ea2
 +      if(!ev)break;
 +      const r=await fetch(apiBaseUrl+'/api/studio-events',{method:'POST',credentials:'omit',
 +        headers:{'Content-Type':'application/json'},body:JSON.stringify(ev),keepalive:true,signal:AbortSignal.timeout(4000)});
-+      if(!r.ok && r.status!==400)break;
++      if(!r.ok && ![400,413,415].includes(r.status))break;
 +      sessionStorage.setItem(queueKey,JSON.stringify(queue().filter(x=>x.eventId!==ev.eventId)));
 +    }
 +  }catch{ /* retry on next event or online */ }finally{sending=false;}
@@ -264,6 +282,7 @@ index 0000000..90b6ea2
 +    localStorage.setItem(visitorKey,visitor);
 +    if(!started){
 +      started=true;
++      void getClientId(250).then(id=>{if(allowed() && id)cachedId=id;}).catch(()=>{});
 +      window.addEventListener('online',flush);
 +      window.setInterval(()=>{if(allowed() && queue().length)void flush()},30000);
 +      document.addEventListener('click',e=>{
@@ -301,18 +320,18 @@ index 0000000..90b6ea2
 +    captureStudioVisit();
 +    const requestId=crypto.randomUUID();
 +    record('submit_attempt',{entry,requestId});
-+    const id=clientId??await getClientId(250);
++    const id=clientId??readyClientId();
 +    if(allowed()&&visitor&&session)return {studio:{entry,visitor,session,requestId,clientId:id}};
 +  }catch{}
 +  return {};
 +}
 diff --git a/src/features/constructor/cart/sendDesign.ts b/src/features/constructor/cart/sendDesign.ts
-index 25c8ca9..c04e578 100644
+index 25c8ca9..8e142da 100644
 --- a/src/features/constructor/cart/sendDesign.ts
 +++ b/src/features/constructor/cart/sendDesign.ts
 @@ -1,4 +1,5 @@
  'use client';
-+import { studioPayload } from '@/components/site/studio-touch';
++import { readyClientId, studioPayload } from '@/components/site/studio-touch';
  import { getClientId, readEntry } from '@/components/site/analytics';
  import { getUtm } from '../analytics/utm';
  import { fetchCatalog } from '../api/catalog';
@@ -320,7 +339,7 @@ index 25c8ca9..c04e578 100644
        return { side, wCm, hCm, ...(dpi === null ? {} : { sourceDpi: dpi }) };
      }),
    });
-+  const clientId = await getClientId();
++  const clientId = process.env.NEXT_PUBLIC_STUDIO_CAPTURE === "1" ? readyClientId() : await getClientId();
    form.append('order', JSON.stringify({
 +    ...(await studioPayload('design', clientId)),
      number,
