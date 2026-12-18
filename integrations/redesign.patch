@@ -1,0 +1,337 @@
+diff --git a/src/app/api/orders/_lib/bitrix.ts b/src/app/api/orders/_lib/bitrix.ts
+index b2ada0e..25bb017 100644
+--- a/src/app/api/orders/_lib/bitrix.ts
++++ b/src/app/api/orders/_lib/bitrix.ts
+@@ -1,3 +1,4 @@
++import { studioFields, ids } from './studio-touch';
+ import { orderSource } from './ledger';
+ import { mockupSheet } from './mockup-sheet';
+ import { itemsOf, orderSections, type Order, type OrderFile } from './parse';
+@@ -63,9 +64,11 @@ export async function sendToBitrix(
+     return json.result;
+   };
+ 
++  await sendObservation(o);
+   const progress = resume ?? { dealId: await createDeal(o, call), comments: [], failed: [] };
+   if (!resume) await save(progress);
+   const { dealId, failed } = progress;
++  await sendObservation(o, dealId);
+ 
+   const comment = async (text: string, files: OrderFile[]) => {
+     const encoded = await Promise.all(files.map(async (f) => [f.name, Buffer.from(await f.file.arrayBuffer()).toString('base64')]));
+@@ -287,6 +290,7 @@ async function createDeal(o: Order, call: Call): Promise<number> {
+ 
+   return call<number>('crm.deal.add', {
+     fields: {
++      ...studioFields(o.studio),
+       TITLE: dealTitle(o),
+       CATEGORY_ID: CRM.category,
+       ...(contactId ? { CONTACT_ID: contactId } : {}),
+@@ -377,3 +381,18 @@ async function itemGroups(o: Order, files: OrderFile[], k: number, suffix: strin
+     ...byKind('other').map((f) => ({ title: f.title, notes: [], files: [f] })),
+   ];
+ }
++
++async function sendObservation(o: Order, dealId?: number) {
++  const key = process.env.STUDIO_INGEST_KEY;
++  if (process.env.STUDIO_CAPTURE !== '1' || !key) return;
++  try {
++    const url = process.env.STUDIO_EVENT_URL;
++    if (!url || !url.startsWith('https://')) throw Error();
++    const res = await fetch(url, {
++      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(400),
++      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer '+key },
++      body: JSON.stringify({ ...ids(o.studio), channel: 'design', orderId: o.number, dealId }),
++    });
++    if (!res.ok) throw Error();
++  } catch { console.warn('studio event pending',o.number,dealId?'link':'receipt'); }
++}
+diff --git a/src/app/api/orders/_lib/parse.ts b/src/app/api/orders/_lib/parse.ts
+index c4d9aa6..65eff7d 100644
+--- a/src/app/api/orders/_lib/parse.ts
++++ b/src/app/api/orders/_lib/parse.ts
+@@ -47,6 +47,7 @@ export interface Order {
+   contacts: { name: string; phone: string; email: string; telegram: string; delivery: 'pickup' | 'delivery'; city: string; address: string; comment: string };
+   utm: Record<string, string>;
+   /** ClientID Метрики посетителя: по нему сделка сводится с визитом и рекламой (офлайн-конверсии). Пусто — счётчик не ответил. */
++  studio?: unknown;
+   clientId: string;
+   /** Откуда посетитель пришёл в конструктор: header, footer, home, catalog, product, direct… */
+   source: string;
+@@ -274,7 +275,7 @@ export async function parseOrder(req: Request): Promise<Order> {
+ }
+ 
+ /** Поля заявки с аналитикой: по ним повтор той же заявки не отличается. */
+-const ANALYTICS_FIELDS = new Set(['clientId', 'utm', 'source', 'page']);
++const ANALYTICS_FIELDS = new Set(['studio', 'clientId', 'utm', 'source', 'page']);
+ 
+ /**
+  * Номера заявок, которые сейчас принимаются, — до записи на диск. Повтор той же заявки ждёт первую и узнаётся по её
+@@ -495,6 +496,7 @@ async function readOrder(req: Request, form: FormData, raw: Record<string, unkno
+     garment: first.garment,
+     method: first.method, lines: first.lines, qty: items.reduce((sum, x) => sum + x.qty, 0), total,
+     ...(promocode ? { promocode } : {}), prints: first.prints, warnings, promo: items.some((x) => x.promo), contacts, utm,
++    studio: raw.studio,
+     clientId: /^\d{5,30}$/.test(str(raw.clientId, 40)) ? str(raw.clientId, 40) : '',
+     source: /^[\w.:-]{1,40}$/.test(str(raw.source, 40)) ? str(raw.source, 40) : '',
+     page: /^https?:\/\//.test(str(raw.page, 300)) ? str(raw.page, 300) : '',
+diff --git a/src/app/api/orders/_lib/studio-touch.ts b/src/app/api/orders/_lib/studio-touch.ts
+new file mode 100644
+index 0000000..b783ba3
+--- /dev/null
++++ b/src/app/api/orders/_lib/studio-touch.ts
+@@ -0,0 +1,37 @@
++const uuid = (v:unknown) => typeof v==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)?v:'';
++export function ids(input:unknown) {
++  const a=(input&&typeof input==='object'?input:{}) as Record<string,unknown>;
++  return {visitor:uuid(a.visitor),session:uuid(a.session),requestId:uuid(a.requestId),
++    entry:typeof a.entry==='string'&&/^[a-z_]{1,24}$/.test(a.entry)?a.entry:'',
++    clientId:typeof a.clientId==='string'&&/^\d{5,30}$/.test(a.clientId)?a.clientId:''};
++}
++export function studioFields(input:unknown): Record<string,string>{
++  if(process.env.STUDIO_CAPTURE!=='1')return {};
++  const out:Record<string,string>={};
++  const key=process.env.STUDIO_EVENT_FIELD||'';
++  const ctx=ids(input);
++  if(/^UF_CRM_[A-Z0-9_]+$/.test(key)&&ctx.requestId&&!['UF_CRM_ROISTAT','UF_CRM_1721128589','UF_CRM_6A7B1BE7505A0','UF_CRM_DEAL_URL_PAGE','UF_CRM_DCT_YA_CID','UF_CRM_1700558521016'].includes(key))out[key]=ctx.requestId;
++  if(ctx.clientId)out.UF_CRM_DCT_YA_CID=ctx.clientId;
++  return out;
++}
++export function sanitize(raw:unknown,server:boolean,now=Date.now()){
++  const a=(raw&&typeof raw==='object'?raw:{}) as Record<string,unknown>;
++  const ctx=ids(a);
++  if(server){
++    const type=String(a.channel);
++    const orderId=String(a.orderId||'');
++    const dealId=String(a.dealId||'');
++    if(!['lead','catalog','design'].includes(type)||!/^[-a-zA-Z0-9_]{1,80}$/.test(orderId)|| (dealId&&!/^\d+$/.test(dealId)))return null;
++    const kind=dealId?'deal_linked':'received';
++    return {...ctx,kind,channel:type,orderId,dealId,at:now,eventId:[kind,type,orderId,dealId].join(':')};
++  }
++  const eventId=uuid(a.eventId);
++  if(!eventId||!ctx.visitor||!ctx.session||typeof a.kind!=='string'||!['visit','page_view','contact_click','navigation_click','submit_attempt'].includes(a.kind)
++    ||typeof a.at!=='number'||!Number.isSafeInteger(a.at)||a.at>now+300000||now-a.at>7*86400000)return null;
++  const props:Record<string,string>={};
++  for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','campaign_id','ad_id','group_id','network','link_id','partner_id','collection_id','yclid','referrer','route','channel','block','element']){
++    const v=a[key];
++    if(typeof v==='string'&&!/[<>@\x00-\x1f]/.test(v))props[key]=v.slice(0,128);
++  }
++  return {...ctx,eventId,at:a.at,kind:a.kind,props};
++}
+diff --git a/src/app/checkout/checkoutClient.tsx b/src/app/checkout/checkoutClient.tsx
+index 821d500..104542a 100644
+--- a/src/app/checkout/checkoutClient.tsx
++++ b/src/app/checkout/checkoutClient.tsx
+@@ -1,4 +1,5 @@
+ 'use client';
++import { studioPayload } from '@/components/site/studio-touch';
+ import React, { useEffect, useRef, useState } from 'react';
+ import Link from 'next/link';
+ import { useAppSelector, useAppDispatch } from '@/redux/redux-hooks';
+@@ -356,6 +357,7 @@ const CheckoutPage: React.FC = () => {
+         done.catalogNumber ??= await issueNumber().catch(() => undefined);
+         saveSent(cart.order, done);
+         const result = await createOrder({
++          ...(await studioPayload("cart")),
+           ...checkoutOrderObjectCreateFunc(cart, readRoistatVisitId() || 'n/a'),
+           order_number: done.catalogNumber,
+         });
+diff --git a/src/components/home/price-estimate/price-form.tsx b/src/components/home/price-estimate/price-form.tsx
+index c2be2d3..384f050 100644
+--- a/src/components/home/price-estimate/price-form.tsx
++++ b/src/components/home/price-estimate/price-form.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+ 
++import { studioPayload } from '@/components/site/studio-touch';
+ import React, { useEffect, useState } from 'react';
+ import { useCreateLeadMutation } from '@/api/api';
+ import { readRoistatVisitId } from '@/components/shared-components/telegram-link/telegram-link';
+@@ -31,12 +32,13 @@ const PriceForm: React.FC<{ source?: LeadSource }> = ({ source = 'price' }) => {
+   const [ready, setReady] = useState(false);
+   useEffect(() => setReady(true), []);
+ 
+-  // Приём заявок на бэкенде принимает только имя, телефон (до 12 символов) и метку Roistat: лишние поля он отклоняет.
++  // Enable only after deploying the compatible lead validator.
+   const send = async () => {
+     const found = validate(name, phone, agree);
+     setErrors(found);
+     if (Object.keys(found).length > 0 || isLoading) return;
+     const result = await createLead({
++      ...(await studioPayload(source)),
+       name: name.trim(),
+       phone: phone.replace(/[^\d+]/g, ''),
+       roistat: readRoistatVisitId() || 'n/a',
+diff --git a/src/components/site/analytics-gate.tsx b/src/components/site/analytics-gate.tsx
+index 2ef0de4..fb1e0f2 100644
+--- a/src/components/site/analytics-gate.tsx
++++ b/src/components/site/analytics-gate.tsx
+@@ -1,4 +1,5 @@
+ 'use client';
++import { captureStudioVisit } from './studio-touch';
+ import { useEffect, useRef } from 'react';
+ import { usePathname } from 'next/navigation';
+ import { METRIKA_ID, analyticsQuietPath } from './analytics';
+@@ -13,6 +14,10 @@ const FLAG = `disableYaCounter${METRIKA_ID}`;
+ const AnalyticsGate = () => {
+   const pathname = usePathname() ?? '';
+   const muted = useRef(false);
++  useEffect(() => {
++    window.addEventListener("studio-allowed",captureStudioVisit);
++    return () => window.removeEventListener("studio-allowed",captureStudioVisit);
++  }, []);
+   useEffect(() => {
+     const flags = window as unknown as Record<string, boolean | undefined>;
+     if (analyticsQuietPath(pathname)) {
+@@ -26,6 +31,7 @@ const AnalyticsGate = () => {
+       if (!window.__analyticsRefused) flags[FLAG] = false;
+       muted.current = false;
+     }
++    captureStudioVisit();
+     window.__analyticsLoaders?.forEach((load) => load());
+   }, [pathname]);
+   return null;
+diff --git a/src/components/site/cookie-notice/cookie-notice.tsx b/src/components/site/cookie-notice/cookie-notice.tsx
+index 3a0c9c9..eaf9fa8 100644
+--- a/src/components/site/cookie-notice/cookie-notice.tsx
++++ b/src/components/site/cookie-notice/cookie-notice.tsx
+@@ -55,7 +55,9 @@ const CookieNotice: React.FC = () => {
+       (window as unknown as Record<string, boolean>)[`disableYaCounter${METRIKA_ID}`] = true;
+       // В приватном режиме отказ в хранилище не записался: до перезагрузки его помнит страница (читает AnalyticsGate).
+       window.__analyticsRefused = true;
++      try { localStorage.removeItem('studio_visitor_v1'); sessionStorage.removeItem('studio_pending_v1'); } catch { /* storage unavailable */ }
+     }
++    if (!refuse) window.dispatchEvent(new Event('studio-allowed'));
+     setOpen(false);
+   };
+ 
+diff --git a/src/components/site/studio-touch.ts b/src/components/site/studio-touch.ts
+new file mode 100644
+index 0000000..90b6ea2
+--- /dev/null
++++ b/src/components/site/studio-touch.ts
+@@ -0,0 +1,95 @@
++import { analyticsAllowed, getClientId } from './analytics';
++import { apiBaseUrl } from '@/app/utils/constants';
++
++const visitorKey = 'studio_visitor_v1';
++const queueKey = 'studio_pending_v1';
++let last = '', sending = false, started = false;
++let session = '', visitor = '', previous = 0;
++type EventRow = Record<string,string|number>;
++function allowed() {
++  try {
++    return process.env.NEXT_PUBLIC_STUDIO_CAPTURE==='1' && typeof window!=='undefined' &&
++      !window.__analyticsRefused && analyticsAllowed() && localStorage.getItem('COOKIE_AGREEMENT')==='AGREED';
++  } catch { return false; }
++}
++function queue(): EventRow[] {
++  try {const arr=JSON.parse(sessionStorage.getItem(queueKey)||'[]');return Array.isArray(arr)?arr:[];}catch{return [];}
++}
++async function flush() {
++  if(sending||!allowed())return;
++  sending=true;
++  try {
++    for(let i=0;i<50 && allowed();i++){
++      const ev=queue()[0];
++      if(!ev)break;
++      const r=await fetch(apiBaseUrl+'/api/studio-events',{method:'POST',credentials:'omit',
++        headers:{'Content-Type':'application/json'},body:JSON.stringify(ev),keepalive:true,signal:AbortSignal.timeout(4000)});
++      if(!r.ok && r.status!==400)break;
++      sessionStorage.setItem(queueKey,JSON.stringify(queue().filter(x=>x.eventId!==ev.eventId)));
++    }
++  }catch{ /* retry on next event or online */ }finally{sending=false;}
++}
++function route(){
++  const p=location.pathname;
++  if(/^\/shop\/[^/]+\/constructor/.test(p))return '/constructor';
++  if(/^\/shop\/[^/]+/.test(p))return '/shop/item';
++  return ['/','/constructor','/checkout','/cart','/shop','/contacts','/prints','/textile','/methods','/thanks'].includes(p)?p:'other';
++}
++function record(kind:string,attrs:EventRow={}){
++  if(!allowed())return;
++  const now=Date.now();
++  if(!session||now-previous>=1800000){session=crypto.randomUUID();}
++  previous=now;
++  const ev={...attrs,kind,eventId:crypto.randomUUID(),visitor,session,at:now,route:route()};
++  sessionStorage.setItem(queueKey,JSON.stringify([...queue(),ev].slice(-50)));
++  void flush();
++}
++export function captureStudioVisit(){
++  if(!allowed())return;
++  try {
++    visitor=localStorage.getItem(visitorKey)||crypto.randomUUID();
++    localStorage.setItem(visitorKey,visitor);
++    if(!started){
++      started=true;
++      window.addEventListener('online',flush);
++      window.setInterval(()=>{if(allowed() && queue().length)void flush()},30000);
++      document.addEventListener('click',e=>{
++        try{
++          if(!allowed()||!(e.target instanceof Element))return;
++          const link=e.target.closest('a');
++          if(!link)return;
++          const channel=link.protocol==='tel:'?'phone':link.protocol==='mailto:'?'email':
++            (['t.me','wa.me','max.ru','vk.com','api.whatsapp.com'].includes(link.hostname)?link.hostname:'');
++          const element=link.getAttribute('data-track-id')||'';
++          const block=link.closest('[data-source]')?.getAttribute('data-source')||'';
++          const label=(v:string)=>/^[a-z0-9_-]{1,60}$/i.test(v)?v:'';
++          const placement={element:label(element),block:label(block)};
++          if(channel)record('contact_click',{channel,...placement});
++          else if(label(element))record('navigation_click',placement);
++        }catch{}
++      },true);
++    }
++    const token=location.pathname+location.search;
++    if(token===last&&Date.now()-previous<1800000)return;
++    const attrs:EventRow={};
++    const q=new URLSearchParams(location.search);
++    for(const k of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','campaign_id','ad_id','group_id','network','link_id','partner_id','collection_id','yclid']){
++      const v=q.get(k);
++      if(v&&!v.includes('@'))attrs[k]=v.slice(0,128);
++    }
++    if(!last&&document.referrer)attrs.referrer=new URL(document.referrer).hostname;
++    record(!last||Date.now()-previous>=1800000?'visit':'page_view',attrs);
++    last=token;
++  }catch{}
++}
++export async function studioPayload(entry:string,clientId?:string){
++  try{
++    if(!allowed())return {};
++    captureStudioVisit();
++    const requestId=crypto.randomUUID();
++    record('submit_attempt',{entry,requestId});
++    const id=clientId??await getClientId(250);
++    if(allowed()&&visitor&&session)return {studio:{entry,visitor,session,requestId,clientId:id}};
++  }catch{}
++  return {};
++}
+diff --git a/src/features/constructor/cart/sendDesign.ts b/src/features/constructor/cart/sendDesign.ts
+index 25c8ca9..c04e578 100644
+--- a/src/features/constructor/cart/sendDesign.ts
++++ b/src/features/constructor/cart/sendDesign.ts
+@@ -1,4 +1,5 @@
+ 'use client';
++import { studioPayload } from '@/components/site/studio-touch';
+ import { getClientId, readEntry } from '@/components/site/analytics';
+ import { getUtm } from '../analytics/utm';
+ import { fetchCatalog } from '../api/catalog';
+@@ -98,7 +99,9 @@ export async function buildDesignOrder(
+       return { side, wCm, hCm, ...(dpi === null ? {} : { sourceDpi: dpi }) };
+     }),
+   });
++  const clientId = await getClientId();
+   form.append('order', JSON.stringify({
++    ...(await studioPayload('design', clientId)),
+     number,
+     ...itemOf(parts[0]),
+     ...(parts.length > 1 ? { items: parts.slice(1).map(itemOf) } : {}),
+@@ -106,7 +109,7 @@ export async function buildDesignOrder(
+     ...(promocode ? { promocode } : {}),
+     ...(lowQuality ? { lowQuality } : {}),
+     utm: getUtm(),
+-    clientId: await getClientId(),
++    clientId,
+     source: readEntry().source,
+     page: window.location.href.split('?')[0],
+   }));

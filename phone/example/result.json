@@ -1,0 +1,165 @@
+{
+  "pool": [
+    {
+      "numbers": 2,
+      "hold_min": 5,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 4,
+      "fallback": 2,
+      "coverage_pct": 60.0
+    },
+    {
+      "numbers": 4,
+      "hold_min": 5,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 4,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 6,
+      "hold_min": 5,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 4,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 8,
+      "hold_min": 5,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 4,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 12,
+      "hold_min": 5,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 4,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 2,
+      "hold_min": 10,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 3,
+      "coverage_pct": 40.0
+    },
+    {
+      "numbers": 4,
+      "hold_min": 10,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 1,
+      "coverage_pct": 80.0
+    },
+    {
+      "numbers": 6,
+      "hold_min": 10,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 8,
+      "hold_min": 10,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 12,
+      "hold_min": 10,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 2,
+      "hold_min": 20,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 3,
+      "coverage_pct": 40.0
+    },
+    {
+      "numbers": 4,
+      "hold_min": 20,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 1,
+      "coverage_pct": 80.0
+    },
+    {
+      "numbers": 6,
+      "hold_min": 20,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 8,
+      "hold_min": 20,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    },
+    {
+      "numbers": 12,
+      "hold_min": 20,
+      "guard_min": 5,
+      "requests": 5,
+      "peak": 5,
+      "fallback": 0,
+      "coverage_pct": 100.0
+    }
+  ],
+  "calls": [
+    {
+      "entry_id": "E1",
+      "session_id": "s1",
+      "status": "CANDIDATE",
+      "events": 2
+    },
+    {
+      "entry_id": "E2",
+      "session_id": "",
+      "status": "NO_LINE",
+      "events": 1
+    },
+    {
+      "entry_id": "E3",
+      "session_id": "",
+      "status": "NO_LEASE",
+      "events": 1
+    },
+    {
+      "entry_id": "E4",
+      "session_id": "",
+      "status": "CONFLICT",
+      "events": 1
+    }
+  ]
+}

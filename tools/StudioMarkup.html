@@ -1,0 +1,126 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Studio • Разметка и ресурсы</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f1;color:#163532;font:15px/1.5 system-ui}main{max-width:1160px;margin:auto;padding:28px 4vw}header{background:#123d38;color:white;padding:25px 4vw}header div{max-width:1070px;margin:auto}h1{font-size:clamp(23px,4vw,36px);margin:7px 0;letter-spacing:-.03em}h2{margin:34px 0 10px;letter-spacing:-.02em}small{color:#c3ef9f;font-weight:700;letter-spacing:.1em}section{border-radius:16px;background:white;padding:20px;overflow:auto}nav{display:flex;flex-wrap:wrap;gap:14px}a{color:#096651}nav a{color:#d5eeeb}label{display:block;font-size:13px;font-weight:600}input,select,textarea,button{padding:10px;font:inherit;width:100%;border:1px solid #bacfc8;border-radius:7px;color:inherit;background:white;margin:5px 0}textarea{font:14px/1.5 monospace;background:#eff7f3}button{background:#11665a;color:white;width:auto;cursor:pointer;padding:9px 22px}button:hover{background:#16433b}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.wide{grid-column:1/-1}p{color:#4b6562}td,th{padding:11px 9px;border-bottom:1px solid #e3ebe9;text-align:left;vertical-align:top}th{background:#e2eee9}table{border-collapse:collapse;width:100%;font-size:14px}td:first-child{font-weight:600;color:#11665a}td{min-width:122px}code{overflow-wrap:anywhere}#out{margin-top:16px}article{padding:14px;background:#e6f4e3;border-radius:10px}strong{font-size:23px;display:block}#msg{color:#8f4a1a;margin-left:10px}.note{border-left:4px solid #96bc63;padding-left:13px}@media print{section{overflow:visible;padding:0}button,nav{display:none}tr,article{break-inside:avoid}header,small{color:#163532}td{min-width:0}h2{break-after:avoid}}
+</style>
+<header><div><small>PINHEAD / STUDIO　 •　 17.12.2026</small><h1>Разметка трафика и сбор данных</h1><nav><a href="#links">Ссылка</a><a href="#map">Каналы</a><a href="#events">Сайт</a><a href="#connect">Коннекторы</a><a href="#size">Ресурсы</a><a href="#test">Приёмка</a></nav></div></header>
+<main><h2 id="links">01　Генератор внешних ссылок</h2>
+<section><div class="grid">
+<label class="wide">Страница Studio<input id="url" value="https://studio.pnhd.ru/"></label>
+<label>Размещение<select id="source"></select></label>
+<label>Кампания<input id="camp" value="winter_2026"></label>
+<label>Место или креатив<input id="creative" value="post_01"></label>
+<label>Код партнёра<input id="partner_id"></label><label>Код коллекции<input id="collection_id"></label>
+<label>Уникальный код ссылки<input id="lid" value="studio_001"></label></div>
+<textarea id="link" rows="4" readonly aria-label="Готовая ссылка"></textarea><button id="copy">Копировать ссылку</button> <span id="msg"></span>
+<p id="hint"></p>
+<p class="note">Замените примеры перед публикацией. Используйте один link_id на конкретное размещение. Ведите реестр с датами, ответственным, площадкой, целевым URL и кодом ссылки. Для разных QR, карточек и кнопок письма нужны разные коды. Не включайте имена, телефоны, email и ID клиентов. Инструмент работает локально.</p></section>
+<h2 id="map">02　Откуда пришёл клиент</h2><section id="channels"></section>
+<h2 id="events">03　Что произошло на сайте и вне его</h2><section id="actions"></section>
+<h2 id="connect">04　Что подключить</h2><section id="apis"></section>
+<h2 id="size">05　Оценка ёмкости журнала</h2><section><div class="grid">
+<label>Посетителей за месяц<input id="people" type="number" value="5000" min="0"></label>
+<label>Визитов на посетителя<input id="vis" type="number" value="1.5" step=".1" min="0"></label>
+<label>Событий за визит<input id="ev" type="number" value="20" min="0"></label>
+<label>КБ на документ без индексов<input id="kb" type="number" value="1.5" step=".1" min="0"></label>
+<label>Коэффициент с индексами<input id="mult" type="number" value="2" step=".1" min="1"></label>
+<label>Месяцев хранения<input id="months" type="number" value="12" min="1"></label>
+</div><div class="grid" id="out"></div><p>Десятичные КБ и ГБ. Удвоенный сценарий означает вдвое больше событий. Оценка относится к журналу сайта. Сырые выгрузки Метрики, Директа, CRM, реплики, файлы и резервные копии считаются отдельно. Диск сервера на 50 ГБ уже используется приложением. Через 14 дней пересчитать по фактическому приросту хранилища и индексов.</p></section>
+<h2 id="test">06　Приёмка перед запуском</h2><section id="tests"></section>
+<p>Справка Яндекса　<a href="https://yandex.ru/support/direct/ru/statistics/url-tags">Параметры ссылок</a> · <a href="https://yandex.ru/dev/direct/doc/ru/spec">Отчёты Директа</a> · <a href="https://yandex.ru/dev/metrika/ru/logs/fields/visits">Визиты</a> · <a href="https://yandex.ru/dev/metrika/ru/logs/fields/hits">События</a></p>
+</main><script>
+const $=id=>document.getElementById(id)
+const channels=[
+['Яндекс Директ','yandex','cpc','Кампания, группа, объявление, тип площадки. Все конечные и быстрые ссылки проверять отдельно.'],
+['Яндекс Карты','yandex_maps','maps','Отдельно ссылка сайта, кнопка заказа и каждая точка. Для звонков нужен номер площадки.'],
+['2ГИС','2gis','maps','ID филиала в кампании. Номер для звонков отдельно.'],
+['Авито','avito','marketplace','Если ссылка разрешена, добавить ID объявления. Для чата использовать ID площадки и диалога.'],
+['VK Реклама','vk','paid_social','Фиксировать реальные ID рекламной кампании и объявления, не копировать макросы Директа.'],
+['VK сообщество','vk','social','Меню, пост, клип и закреп — разные ссылки.'],
+['Telegram Studio','telegram','social','Своя ссылка для профиля, закрепа, поста и бота.'],
+['Telegram посев','telegram','paid_social','Канал, публикация и оплаченный выход в реестре.'],
+['Telegram рассылка','telegram','messenger','ID рассылки и кнопки.'],
+['MAX рассылка','max','messenger','Разделять кампании и кнопки.'],
+['WhatsApp рассылка','whatsapp','messenger','Только ссылка из сообщения на сайт.'],
+['Письмо','unisender','email','ID выпуска и элемента письма. Если рассылка из другого сервиса, изменить справочник.'],
+['Wallet','wallet','push','ID уведомления.'],
+['QR на маркете','event','qr','Событие, день, стойка и носитель.'],
+['QR в студии','studio_spb','qr','Витрина, чек, визитка, упаковка.'],
+['Внешняя реклама','outdoor','qr','Точка и макет.'],
+['Партнёр','partner','referral','Идентификатор партнёра и место ссылки.'],
+['Блогер','creator','influencer','Код автора, выход, формат размещения.'],
+['Переход с PNHD','pnhd','cross_project','Для отдельного проекта. В едином пути группы передать handoff_id и сохранить исходное привлечение.']
+]
+function table(id,heads,rows){
+ const t=document.createElement('table')
+ for(const [i,row] of [heads,...rows].entries()){
+  const tr=t.insertRow();for(const val of row){const cell=document.createElement(i?'td':'th');cell.textContent=val;tr.append(cell)}
+ }$(id).append(t)
+}
+channels.forEach((v,i)=>$('source').add(new Option(v[0],i)))
+function build(){
+ const index=Number($('source').value),direct=index===0
+ $('camp').disabled=direct;$('creative').disabled=direct
+ $('msg').textContent='';$('link').value=''
+ try{
+ const u=new URL($('url').value)
+ if(u.origin!=='https://studio.pnhd.ru'||u.username||u.password)throw Error('Нужен HTTPS-адрес Studio.')
+ const check=id=>{let v=$(id).value.trim();if(!/^[a-z0-9_-]{1,60}$/.test(v))throw Error('Используйте 1–60 знаков a–z, 0–9, _ или -.');return v}
+ const [,s,m,n]=channels[index]
+ const params={utm_source:s,utm_medium:m,utm_campaign:direct?'{campaign_id}':check('camp'),utm_content:direct?'{ad_id}':check('creative'),link_id:check('lid')}
+ for(const k of ['partner_id','collection_id'])if($(k).value.trim())params[k]=check(k)
+ if(direct)Object.assign(params,{utm_term:'{keyword}',campaign_id:'{campaign_id}',ad_id:'{ad_id}',group_id:'{gbid}',network:'{source_type}'})
+ for(const k of [...u.searchParams.keys()])if(/^(utm_.*|yclid|gclid|campaign_id|ad_id|group_id|network|partner_id|collection_id|link_id|roistat.*)$/i.test(k))u.searchParams.delete(k)
+ for(const [k,v] of Object.entries(params))u.searchParams.set(k,v)
+ $('link').value=u.href.replace(/%7B([a-z_]+)%7D/g,'{$1}')
+ $('hint').textContent=n+(direct?' Значения в фигурных скобках заполняет Директ. Проверьте автоматическую разметку yclid.':'')+' Старые рекламные параметры заменены. Проверьте оставшиеся параметры продукта и якорь.'
+ }catch(e){$('msg').textContent=e.message}
+}
+$('copy').onclick=async()=>{if(!$('link').value)return;try{await navigator.clipboard.writeText($('link').value);$('msg').textContent='Скопировано'}catch{$('link').select();$('msg').textContent='Нажмите ⌘C или Ctrl+C'}}
+function size(){
+ const [p,v,e,k,m,t]=['people','vis','ev','kb','mult','months'].map(id=>Math.max(Number($(id).min),Number($(id).value)||0))
+ const total=p*v*e,gb=total*k*m*t/1e6
+ $('out').replaceChildren()
+ for(const [label,num] of [['Визиты / месяц',p*v],['События / месяц',total],['Журнал, ГБ',gb],['Удвоенный сценарий, ГБ',gb*2]]){
+ const a=document.createElement('article'),b=document.createElement('strong');b.textContent=num.toLocaleString('ru-RU',{maximumFractionDigits:3});a.append(label,b);$('out').append(a)}
+}
+document.querySelectorAll('input,select').forEach(e=>e.oninput=()=>{build();size()});build();size()
+table('channels',['Канал','utm_source','utm_medium','Как проверить'],[...channels,
+['Поиск','yandex / google','organic','Без ручных UTM. Проверить внешний referrer и данные Метрики.'],
+['Внешний сайт','домен','referral','При отсутствии меток сохранить домен. Платёжный шлюз и собственные домены не считать новыми источниками.'],
+['Прямой вход','direct','none','Есть визит без меток и внешнего источника. Это классификация наблюдения.'],
+['Визит не найден','unknown','unknown','Отдельная причина потери. Отсутствие связи не доказывает прямой заход.'],
+['Рекомендация','recommendation','offline','Код или ответ клиента. Статус declared для устного ответа.']])
+table('actions',['Точка','Событие','Какие данные связать'],[
+['Любой внешний вход','visit','event_id, visitor_id, session_id, время, путь входа, домен, UTM, yclid, link_id, campaign_id, group_id, ad_id, network, ClientID Метрики при наличии.'],
+['Шапка, меню, баннер, футер','navigation_click','page, block_id, element_id, destination, позиция. Сохранять внешнее привлечение.'],
+['Каталог и карточка','product_view, add_to_cart','product_id, SKU, размер, цвет, количество, цена, позиция в выдаче.'],
+['Конструктор','constructor_open, garment_select, design_upload, size_set','ID макета без содержимого файла, изделие, метод печати, количество, итог.'],
+['Расчёт и формы','submit_attempt → received → deal_linked','request_id, форма price / methods / prints / textile, ID сделки. Не считать простой клик заявкой.'],
+['Корзина и оформление','cart_open, checkout_start, submit_attempt','Общий checkout_id, отдельные request_id и order_id каталога и печати. Для смешанной корзины сверить обе сделки.'],
+['Звонок','phone_click → call_received → call_answered','ID визита, период аренды, исходная линия, Mango entry_id, ID сделки. Не присваивать визит при конфликте.'],
+['Telegram, MAX, WhatsApp, VK','contact_click → message_received','Непрозрачный токен перехода, ID первого входящего сообщения и диалога, сделка. При отсутствии токена известен способ связи.'],
+['Почта','email_click → email_received','Message-ID, In-Reply-To, адрес размещения, CRM. Не хранить тело сообщения в журнале.'],
+['Авито','message_received','Открытая линия, ID объявления при наличии, диалог, CRM.'],
+['Карта, адрес, маршрут','route_click','Площадка, точка и кнопка. Посещение студии подтверждается отдельно.'],
+['Визит в студию','walk_in','ID точки, заказ, контакт, код партнёра или ответ со слов. Не присваивать рекламу автоматически.'],
+['CRM','deal_created, stage_changed, amount_changed','ID сделки и контакта, время, старое и новое значения. Воронка 52. Отдельно фиксировать дубли, отмены и закрытия.'],
+['Оплата и возврат','payment_received, refund','ID операции, deal_id, дата, сумма, валюта. До появления операций использовать отдельную оценку по стадиям.']])
+table('apis',['Коннектор','Частота пилота','Содержание и ключ'],[
+['Сайт → Express → MongoDB','По событию','Исходный журнал. Уникальность project + producer + event_id. Нужна очередь с повторами.'],
+['Метрика JS','Во время визита','getClientID после разрешения. Добавить к сеансу и заявке. Не путать с yclid.'],
+['Метрика Logs API','Ежедневно за вчера','Визиты, при необходимости хиты. Ключ счётчик + год + visitID. Хиты через watchIDs и watchID. Не удваивать события сайта.'],
+['Метрика Reports API','Ежедневно для сверки','Агрегаты по источникам, визитам и целям. Опционально.'],
+['Директ Reports API','Ежедневно, пересчёт за 7 дней','Дата, кабинет, кампания, группа, объявление, клики, показы, расходы с НДС. Повторная загрузка заменяет срез.'],
+['Директ Campaigns, AdGroups, Ads','Раз в сутки','Справочники названий по ID. Изменения названий хранить с датой действия.'],
+['Битрикс24 REST','События + сверка раз в сутки','Все сделки Studio, включая ручные. История стадий и контактов. Проверять заявки без сделки и сделки без основания.'],
+['Mango, ChatApp, открытые линии, почта','По событию','Входящие и их внешние ID. Подготовить таблицу соответствий до отключения коллтрекинга.']])
+table('tests',['Сценарий','Что должно получиться'],[
+['Директ → /shop → /constructor → заказ','Проверить подстановки в реальном визите, сохранение ID через все маршруты и связь с CRM.'],
+['UTM и существующий ?product= с #якорем','Параметр товара и якорь сохранены, нет дублирования меток. Проверить и после редиректа.'],
+['SEO → баннер → корзина','Внутренний баннер учитывается отдельно. История привлечения не перезаписывается.'],
+['Telegram без сообщения','Есть только клик. Нет подтверждённого обращения.'],
+['Повторное событие Mango или CRM','Один внешний ID не удваивает входящее. Переводы звонка объединены.'],
+['Без согласия или с блокировщиком','Заказ оформляется. В журнале нет придуманного рекламного источника.'],
+['Сбой CRM или недоступность сервера','Проверить повтор, отсутствие дублей, очередь расхождений и сверку с журналом заказов.'],
+['Директ и Метрика','Сравнить расходы и клики с кабинетом при одинаковом НДС и часовых поясах. Визиты и клики не обязаны совпадать.']])
+</script></html>

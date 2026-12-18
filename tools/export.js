@@ -1,0 +1,5 @@
+// mongosh --quiet --file tools/export.js (select the Studio DB before running)
+const since = new Date(process.env.SINCE || '1970-01-01')
+if (isNaN(since.getTime())) throw Error('SINCE')
+db.studio_events_v1.find({receivedAt:{$gte:since}}, {_id:0})
+  .forEach(row => print(JSON.stringify(row)))
